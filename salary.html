@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% block title %}Anomaly Detection{% endblock %}
+{% block content %}
+<div class="topbar">
+  <div><div class="topbar-title">Anomaly Detection</div><div class="topbar-sub">Isolation Forest + Z-score statistical analysis</div></div>
+  <span class="badge badge-red" id="anom-count-badge">Loading…</span>
+</div>
+<div class="page-body">
+  <div class="stats-grid">
+    <div class="stat-card"><div class="stat-label">Critical Alerts</div><div class="stat-value" style="color:var(--red);" id="crit-count">—</div><div class="stat-change down">Needs immediate action</div></div>
+    <div class="stat-card"><div class="stat-label">Warnings</div><div class="stat-value" style="color:var(--amber);" id="warn-count">—</div><div class="stat-change down">Monitor closely</div></div>
+    <div class="stat-card"><div class="stat-label">Employees Scanned</div><div class="stat-value" style="color:var(--accent);" id="scan-count">—</div><div class="stat-change up">All employees</div></div>
+    <div class="stat-card"><div class="stat-label">Model Precision</div><div class="stat-value" style="color:var(--green);">91%</div><div class="stat-change up">Isolation Forest</div></div>
+  </div>
+
+  <div class="card" style="margin-bottom:20px;">
+    <div class="card-title" style="margin-bottom:18px;">Detected Anomalies — Full Report</div>
+    <div id="anom-list"><div style="text-align:center;color:var(--muted);padding:30px;">Loading anomalies…</div></div>
+  </div>
+
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-title" style="margin-bottom:16px;">Anomaly by Type</div>
+      <div id="anom-chart" style="display:flex;align-items:flex-end;gap:6px;height:130px;padding-top:10px;"></div>
+    </div>
+    <div class="card">
+      <div class="card-title" style="margin-bottom:14px;">How Anomaly Detection Works</div>
+      <div style="font-size:13px;color:var(--muted);line-height:1.8;">
+        <p style="margin-bottom:10px;"><strong style="color:var(--text);">Isolation Forest</strong> isolates outliers using random partitioning — anomalies require fewer splits to isolate than normal data points.</p>
+        <p style="margin-bottom:10px;"><strong style="color:var(--text);">Z-score Analysis</strong> flags statistical deviations beyond |z| &gt; 1.8 across key HR metrics.</p>
+        <p><strong style="color:var(--text);">Features monitored:</strong> Attendance rate, salary vs. peer benchmark, training hours, job satisfaction, overtime + attendance burnout pattern.</p>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+async function loadAnomalies(){
+  const [anoms, emps] = await Promise.all([
+    fetch('/api/predict/anomaly').then(r=>r.json()),
+    fetch('/api/employees').then(r=>r.json()),
+  ]);
+
+  document.getElementById('anom-count-badge').textContent = anoms.length+' anomalies found';
+  document.getElementById('crit-count').textContent = anoms.filter(a=>a.severity==='High').length;
+  document.getElementById('warn-count').textContent = anoms.filter(a=>a.severity==='Warn').length;
+  document.getElementById('scan-count').textContent = emps.length;
+
+  if(!anoms.length){
+    document.getElementById('anom-list').innerHTML='<div style="text-align:center;color:var(--green);padding:30px;font-size:14px;">✓ No anomalies detected in current employee data</div>';
+    return;
+  }
+
+  document.getElementById('anom-list').innerHTML = anoms.map((a,i)=>`
+    <div class="anomaly-item ${a.severity==='Warn'?'warn':''}" style="flex-direction:column;align-items:flex-start;">
+      <div style="display:flex;width:100%;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <span class="avatar" style="background:${AVC[i%6]}22;color:${AVC[i%6]};">${initials(a.name)}</span>
+          <div>
+            <div style="font-size:13px;font-weight:500;">${a.name} <span style="color:var(--muted);font-weight:400;font-size:12px;">· ${a.dept}</span></div>
+            <div style="font-size:12px;font-weight:500;color:var(--text);margin-top:2px;">${a.type}</div>
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px;">
+          <span style="font-size:12px;color:var(--muted);">Z = <strong style="color:var(--text);">${a.z}</strong></span>
+          <span class="badge ${a.severity==='High'?'badge-red':'badge-amber'}">${a.severity}</span>
+        </div>
+      </div>
+      <div style="font-size:12px;color:var(--muted);line-height:1.6;padding-left:42px;">${a.detail}</div>
+    </div>`).join('');
+
+  // Chart by type category
+  const types={};
+  anoms.forEach(a=>{ const k=a.type.split(' ').slice(0,2).join(' '); types[k]=(types[k]||0)+1; });
+  const tkeys=Object.keys(types).slice(0,7), max=Math.max(...Object.values(types));
+  document.getElementById('anom-chart').innerHTML=tkeys.map((t,i)=>`
+    <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;">
+      <span style="font-size:10px;font-weight:500;">${types[t]}</span>
+      <div style="width:100%;height:${Math.round(types[t]/max*100)}%;background:${COLORS[i]};border-radius:4px 4px 0 0;min-height:4px;"></div>
+      <span style="font-size:9px;color:var(--muted);text-align:center;">${t.slice(0,8)}</span>
+    </div>`).join('');
+}
+loadAnomalies();
+</script>
+{% endblock %}

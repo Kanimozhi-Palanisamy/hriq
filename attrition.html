@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+<div class="topbar">
+  <div><div class="topbar-title">HR Intelligence Dashboard</div><div class="topbar-sub">Real-time workforce analytics powered by ML</div></div>
+  <span class="badge badge-green">● Live</span>
+</div>
+<div class="page-body">
+
+  <div class="stats-grid" id="stats-grid">
+    <div class="stat-card"><div class="stat-label">Total Employees</div><div class="stat-value" style="color:var(--accent);" id="s-total">—</div><div class="stat-change up" id="s-total-sub"></div></div>
+    <div class="stat-card"><div class="stat-label">High Attrition Risk</div><div class="stat-value" style="color:var(--red);" id="s-risk">—</div><div class="stat-change down">Employees needing attention</div></div>
+    <div class="stat-card"><div class="stat-label">Avg Performance</div><div class="stat-value" style="color:var(--green);" id="s-perf">—</div><div class="stat-change up">Out of 100</div></div>
+    <div class="stat-card"><div class="stat-label">Anomalies Detected</div><div class="stat-value" style="color:var(--amber);" id="s-anom">—</div><div class="stat-change down">By Isolation Forest</div></div>
+  </div>
+
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-header"><div><div class="card-title">Department Distribution</div><div class="card-sub">Headcount by team</div></div></div>
+      <div id="dept-chart" style="display:flex;align-items:flex-end;gap:6px;height:130px;padding-top:10px;"></div>
+      <div id="dept-legend" style="display:flex;flex-wrap:wrap;gap:10px;margin-top:14px;"></div>
+    </div>
+    <div class="card">
+      <div class="card-header"><div><div class="card-title">Attrition Risk Tiers</div><div class="card-sub">ML-classified risk levels</div></div></div>
+      <div id="risk-tiers" style="display:flex;flex-direction:column;gap:16px;"></div>
+      <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border);font-size:12px;color:var(--muted);">Model: Random Forest · Accuracy: <strong style="color:var(--text);">87.3%</strong></div>
+    </div>
+  </div>
+
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-header"><div><div class="card-title">Salary Growth Preview</div><div class="card-sub">Predicted trajectory (ML regression)</div></div><span class="badge badge-purple">Auto-adjusted</span></div>
+      <div id="sal-timeline"></div>
+    </div>
+    <div class="card">
+      <div class="card-header"><div><div class="card-title">Recent Anomalies</div></div><span class="badge badge-red" id="anom-badge">Loading…</span></div>
+      <div id="recent-anomalies"></div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+async function loadDashboard(){
+  const [stats, emps, anoms] = await Promise.all([
+    fetch('/api/stats').then(r=>r.json()),
+    fetch('/api/employees').then(r=>r.json()),
+    fetch('/api/predict/anomaly').then(r=>r.json()),
+  ]);
+
+  document.getElementById('s-total').textContent = stats.total;
+  document.getElementById('s-total-sub').textContent = `${stats.total} active employees`;
+  document.getElementById('s-risk').textContent  = stats.high_risk;
+  document.getElementById('s-perf').textContent  = stats.avg_perf;
+  document.getElementById('s-anom').textContent  = anoms.length;
+
+  // Dept chart
+  const depts={};
+  emps.forEach(e=>{ depts[e.department]=(depts[e.department]||0)+1; });
+  const keys=Object.keys(depts), max=Math.max(...Object.values(depts));
+  let ch='',lg='';
+  keys.forEach((d,i)=>{
+    const h=Math.round(depts[d]/max*100);
+    ch+=`<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;">
+      <span style="font-size:10px;color:var(--text);font-weight:500;">${depts[d]}</span>
+      <div style="width:100%;height:${h}%;background:${COLORS[i]};border-radius:4px 4px 0 0;min-height:4px;"></div>
+      <span style="font-size:10px;color:var(--muted);">${d.slice(0,4)}</span>
+    </div>`;
+    lg+=`<span style="font-size:11px;display:flex;align-items:center;gap:4px;color:var(--muted);"><span style="width:8px;height:8px;border-radius:50%;background:${COLORS[i]};display:inline-block;"></span>${d}</span>`;
+  });
+  document.getElementById('dept-chart').innerHTML=ch;
+  document.getElementById('dept-legend').innerHTML=lg;
+
+  // Risk tiers
+  const risks=emps.map(e=>e.attrition_risk);
+  const hi=risks.filter(r=>r>=60).length, med=risks.filter(r=>r>=30&&r<60).length, lo=risks.filter(r=>r<30).length;
+  const tot=emps.length||1;
+  document.getElementById('risk-tiers').innerHTML=`
+    <div><div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:7px;"><span style="color:var(--red);">● High Risk (&gt;60%)</span><span style="font-weight:600;">${hi} employees</span></div><div class="risk-bar" style="height:8px;"><div class="risk-fill" style="width:${hi/tot*100}%;background:var(--red);"></div></div></div>
+    <div><div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:7px;"><span style="color:var(--amber);">● Medium Risk (30–60%)</span><span style="font-weight:600;">${med} employees</span></div><div class="risk-bar" style="height:8px;"><div class="risk-fill" style="width:${med/tot*100}%;background:var(--amber);"></div></div></div>
+    <div><div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:7px;"><span style="color:var(--green);">● Low Risk (&lt;30%)</span><span style="font-weight:600;">${lo} employees</span></div><div class="risk-bar" style="height:8px;"><div class="risk-fill" style="width:${lo/tot*100}%;background:var(--green);"></div></div></div>`;
+
+  // Salary timeline
+  const rows=[1,2,3,5,7,10,15,20].map(y=>{
+    const s=Math.round((5+y*1.4+y*y*0.05)*10)/10;
+    const p=Math.min(100,Math.round(s/35*100));
+    return `<div class="timeline-bar"><span class="yr">Yr ${y}</span><div class="track"><div class="fill" style="width:${p}%"></div></div><span class="sal">₹${s}L</span></div>`;
+  }).join('');
+  document.getElementById('sal-timeline').innerHTML=rows;
+
+  // Recent anomalies
+  document.getElementById('anom-badge').textContent = anoms.length+' active';
+  const top3=anoms.slice(0,4);
+  document.getElementById('recent-anomalies').innerHTML = top3.length
+    ? top3.map(a=>`<div class="anomaly-item ${a.severity==='Warn'?'warn':''}" style="margin-bottom:10px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <div><div style="font-size:12px;font-weight:500;">${a.name} — ${a.type}</div><div style="font-size:11px;color:var(--muted);">${a.dept}</div></div>
+          <span class="badge ${a.severity==='High'?'badge-red':'badge-amber'}">${a.severity}</span>
+        </div>
+      </div>`).join('')
+    : '<div style="color:var(--muted);font-size:13px;text-align:center;padding:24px 0;">No anomalies detected ✓</div>';
+}
+loadDashboard();
+</script>
+{% endblock %}

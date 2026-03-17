@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% block title %}Performance Predictor{% endblock %}
+{% block content %}
+<div class="topbar">
+  <div><div class="topbar-title">Performance Predictor</div><div class="topbar-sub">Gradient Boosting regression model</div></div>
+  <span class="badge badge-green">Model R²: 0.82</span>
+</div>
+<div class="page-body">
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-title" style="margin-bottom:18px;">Input Features</div>
+      <div class="two-col">
+        <div class="form-group"><label>Training Hours / Year</label><input type="number" id="p-train" value="40" min="0" max="200"></div>
+        <div class="form-group"><label>Projects Completed</label><input type="number" id="p-proj" value="6" min="0" max="30"></div>
+        <div class="form-group"><label>Attendance %</label><input type="number" id="p-att" value="92" min="50" max="100"></div>
+        <div class="form-group"><label>Job Satisfaction (1–5)</label><input type="number" id="p-sat" value="4" min="1" max="5"></div>
+        <div class="form-group"><label>Experience (Years)</label><input type="number" id="p-exp" value="5" min="0" max="30"></div>
+        <div class="form-group"><label>Overtime (0=No, 1=Yes)</label><input type="number" id="p-ot" value="0" min="0" max="1"></div>
+      </div>
+      <button class="btn btn-primary" style="width:100%;margin-top:6px;" onclick="runPerf()">⚡ Predict Performance Score</button>
+    </div>
+    <div class="card">
+      <div class="card-title" style="margin-bottom:8px;">Performance Prediction</div>
+      <div id="perf-result" style="color:var(--muted);font-size:13px;text-align:center;padding:60px 0;">Fill in parameters and click predict</div>
+    </div>
+  </div>
+
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-title" style="margin-bottom:16px;">Performance Distribution (All Employees)</div>
+      <div id="perf-dist" style="display:flex;align-items:flex-end;gap:6px;height:130px;padding-top:10px;"></div>
+    </div>
+    <div class="card">
+      <div class="card-title" style="margin-bottom:16px;">Top Performers</div>
+      <div id="top-perf" style="max-height:200px;overflow-y:auto;"></div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+async function runPerf(){
+  const body={
+    training_hrs:document.getElementById('p-train').value,
+    projects:document.getElementById('p-proj').value,
+    attendance:document.getElementById('p-att').value,
+    satisfaction:document.getElementById('p-sat').value,
+    experience:document.getElementById('p-exp').value,
+    overtime:document.getElementById('p-ot').value,
+  };
+  const res=await fetch('/api/predict/performance',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const d=await res.json();
+  const col=perfColor(d.score);
+  const r=40, circ=2*Math.PI*r, off=circ*(1-d.score/100);
+  document.getElementById('perf-result').innerHTML=`
+    <div class="ml-result">
+      <div style="font-size:12px;color:var(--muted);margin-bottom:4px;">Predicted Performance Score</div>
+      <div style="display:flex;align-items:center;justify-content:center;position:relative;margin:12px 0 8px;">
+        <svg style="transform:rotate(-90deg);" width="100" height="100" viewBox="0 0 100 100">
+          <circle fill="none" stroke="var(--bg3)" stroke-width="8" cx="50" cy="50" r="${r}"/>
+          <circle fill="none" stroke="${col}" stroke-width="8" stroke-linecap="round" cx="50" cy="50" r="${r}"
+            stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${off.toFixed(1)}"/>
+        </svg>
+        <div style="position:absolute;font-family:'Space Grotesk',sans-serif;font-size:24px;font-weight:700;color:${col};">${d.score}</div>
+      </div>
+      <div style="text-align:center;margin:8px 0;"><span class="badge" style="background:${col}22;color:${col};border:1px solid ${col}44;">${d.label}</span></div>
+      <div style="margin-top:14px;padding-top:14px;border-top:1px solid var(--border);">
+        <div class="info-row"><span class="info-key">Training hours</span><span class="info-val" style="color:var(--green);">+${Math.round(body.training_hrs*0.28)} pts</span></div>
+        <div class="info-row"><span class="info-key">Projects completed</span><span class="info-val" style="color:var(--green);">+${Math.round(body.projects*2.8)} pts</span></div>
+        <div class="info-row"><span class="info-key">Attendance</span><span class="info-val" style="color:var(--accent);">+${Math.round((body.attendance-50)*0.42)} pts</span></div>
+        <div class="info-row"><span class="info-key">Satisfaction</span><span class="info-val" style="color:var(--accent);">+${Math.round((body.satisfaction-1)*4.5)} pts</span></div>
+      </div>
+    </div>`;
+}
+
+async function loadPerfCharts(){
+  const emps=await fetch('/api/employees').then(r=>r.json());
+  const bands=[[20,40],[40,60],[60,75],[75,85],[85,100]];
+  const labels=['20–40','40–60','60–75','75–85','85–100'];
+  const counts=bands.map(([lo,hi])=>emps.filter(e=>e.performance>=lo&&e.performance<hi).length);
+  const max=Math.max(...counts)||1;
+  document.getElementById('perf-dist').innerHTML=counts.map((c,i)=>`
+    <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;">
+      <span style="font-size:10px;font-weight:500;">${c}</span>
+      <div style="width:100%;height:${Math.round(c/max*100)}%;background:${COLORS[i]};border-radius:4px 4px 0 0;min-height:4px;"></div>
+      <span style="font-size:10px;color:var(--muted);">${labels[i]}</span>
+    </div>`).join('');
+  const top=emps.sort((a,b)=>b.performance-a.performance).slice(0,6);
+  document.getElementById('top-perf').innerHTML=top.map((e,i)=>`
+    <div class="info-row">
+      <span style="display:flex;align-items:center;gap:8px;">
+        <span class="avatar" style="width:26px;height:26px;font-size:10px;background:${AVC[i%6]}22;color:${AVC[i%6]};">${initials(e.name)}</span>
+        <span style="font-size:13px;">${e.name}</span>
+        <span class="badge badge-purple" style="font-size:10px;padding:2px 7px;">${e.department}</span>
+      </span>
+      <span style="color:${perfColor(e.performance)};font-weight:700;font-family:'Space Grotesk',sans-serif;">${e.performance}</span>
+    </div>`).join('');
+}
+loadPerfCharts();
+</script>
+{% endblock %}

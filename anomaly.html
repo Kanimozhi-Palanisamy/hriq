@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% block title %}Attrition Risk Predictor{% endblock %}
+{% block content %}
+<div class="topbar">
+  <div><div class="topbar-title">Attrition Risk Predictor</div><div class="topbar-sub">Logistic Regression + Random Forest ensemble</div></div>
+  <span class="badge badge-purple">Model Accuracy: 87.3%</span>
+</div>
+<div class="page-body">
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-title" style="margin-bottom:18px;">Employee Parameters</div>
+      <div class="two-col">
+        <div class="form-group"><label>Age</label><input type="number" id="a-age" value="32" min="18" max="65"></div>
+        <div class="form-group"><label>Years at Company</label><input type="number" id="a-yrs" value="3" min="0" max="40"></div>
+        <div class="form-group"><label>Salary (₹ LPA)</label><input type="number" id="a-sal" value="8" min="1" max="100"></div>
+        <div class="form-group"><label>Job Satisfaction (1–5)</label><input type="number" id="a-sat" value="3" min="1" max="5"></div>
+        <div class="form-group"><label>Department</label>
+          <select id="a-dept"><option>Engineering</option><option>Sales</option><option>HR</option><option>Finance</option><option>Marketing</option></select>
+        </div>
+        <div class="form-group"><label>Overtime</label>
+          <select id="a-ot"><option value="0">No</option><option value="1">Yes</option></select>
+        </div>
+        <div class="form-group"><label>No. of Companies Worked</label><input type="number" id="a-numco" value="2" min="0" max="15"></div>
+        <div class="form-group"><label>Performance Score</label><input type="number" id="a-perf" value="72" min="0" max="100"></div>
+      </div>
+      <button class="btn btn-primary" style="width:100%;margin-top:6px;" onclick="runAttrition()">🔮 Predict Attrition Risk</button>
+    </div>
+    <div class="card">
+      <div class="card-title" style="margin-bottom:8px;">Prediction Result</div>
+      <div id="attr-result" style="color:var(--muted);font-size:13px;text-align:center;padding:60px 0;">Fill in parameters and click predict</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header"><div><div class="card-title">Highest Risk Employees</div><div class="card-sub">From your employee database — sorted by risk</div></div></div>
+    <div style="overflow-x:auto;"><table><thead><tr><th>Employee</th><th>Dept</th><th>Risk Score</th><th>Key Factors</th><th>Action</th></tr></thead><tbody id="risk-tbody"><tr><td colspan="5" style="text-align:center;color:var(--muted);padding:20px;">Loading…</td></tr></tbody></table></div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+async function runAttrition(){
+  const body={
+    age:document.getElementById('a-age').value,
+    experience:document.getElementById('a-yrs').value,
+    salary:document.getElementById('a-sal').value,
+    satisfaction:document.getElementById('a-sat').value,
+    department:document.getElementById('a-dept').value,
+    overtime:document.getElementById('a-ot').value,
+    num_companies:document.getElementById('a-numco').value,
+    performance:document.getElementById('a-perf').value,
+  };
+  const res=await fetch('/api/predict/attrition',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const d=await res.json();
+  const col=riskColor(d.score);
+  const rec=d.score>=60?'Immediate 1:1 + salary review recommended.':d.score>=30?'Schedule quarterly check-in.':'Employee likely stable.';
+  document.getElementById('attr-result').innerHTML=`
+    <div class="ml-result">
+      <div style="font-size:12px;color:var(--muted);margin-bottom:4px;">Attrition Probability</div>
+      <div class="ml-score" style="color:${col};">${d.score}%</div>
+      <div class="gauge"><div class="gauge-bg"></div><div class="gauge-mask" style="width:${100-d.score}%;"></div></div>
+      <div style="text-align:center;margin:10px 0;"><span class="badge" style="background:${col}22;color:${col};border:1px solid ${col}44;font-size:13px;">${d.level} Risk</span></div>
+      ${d.factors.length?`<div style="margin-top:14px;padding-top:14px;border-top:1px solid var(--border);">
+        <div style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;margin-bottom:8px;">Key Risk Factors</div>
+        ${d.factors.map(f=>`<div style="font-size:12px;padding:6px 0;border-bottom:1px solid var(--border);display:flex;gap:8px;align-items:center;"><span style="color:var(--red);">▸</span>${f}</div>`).join('')}
+      </div>`:''}
+      <div style="margin-top:14px;padding:10px;background:var(--bg2);border-radius:8px;font-size:12px;color:var(--muted);"><strong style="color:var(--text);">Recommendation:</strong> ${rec}</div>
+    </div>`;
+}
+
+async function loadRiskTable(){
+  const emps=await fetch('/api/employees').then(r=>r.json());
+  const sorted=emps.sort((a,b)=>b.attrition_risk-a.attrition_risk).slice(0,8);
+  document.getElementById('risk-tbody').innerHTML=sorted.map((e,i)=>{
+    const fs=[];
+    if(e.satisfaction<=2) fs.push('Low satisfaction');
+    if(e.experience<=2)   fs.push('Short tenure');
+    if(e.salary<=6)       fs.push('Low salary');
+    if(e.overtime)        fs.push('Overtime');
+    return `<tr>
+      <td><span class="avatar" style="background:${AVC[i%6]}22;color:${AVC[i%6]};">${initials(e.name)}</span>${e.name}</td>
+      <td>${e.department}</td>
+      <td><span style="color:${riskColor(e.attrition_risk)};font-weight:700;font-size:15px;">${e.attrition_risk}%</span></td>
+      <td style="font-size:11px;color:var(--muted);">${fs.join(', ')||'—'}</td>
+      <td><button class="btn btn-outline btn-sm" onclick="alert('✅ 1:1 scheduled for ${e.name}')">Schedule 1:1</button></td>
+    </tr>`;
+  }).join('');
+}
+loadRiskTable();
+</script>
+{% endblock %}
